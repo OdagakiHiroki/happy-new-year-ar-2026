@@ -1,0 +1,16 @@
+{
+  "name": "happy-new-year-ar-2026",
+  "version": "1.0.0",
+  "description": "おみくじ機能付きの年賀状",
+  "main": "src/index.html",
+  "scripts": {
+    "start": "serve ./src/",
+    "https": "serve --ssl-cert ./localhttps_cert.pem --ssl-key ./localhttps_key.pem",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "serve": "^14.2.5"
+  }
+}

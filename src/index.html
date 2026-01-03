@@ -1,0 +1,914 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+  <script src="https://unpkg.com/aframe-look-at-component@0.8.0/dist/aframe-look-at-component.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar-nft.js"></script>
+  <script src="https://raw.githack.com/donmccurdy/aframe-extras/master/dist/aframe-extras.loaders.min.js"></script>
+</head>
+
+<body style="margin: 0; overflow: hidden;">
+  <!-- おみくじUIオーバーレイ -->
+  <style>
+    /* 基本スタイル */
+    #omikuji-ui {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      font-family: 'Hiragino Sans', 'Meiryo', sans-serif;
+    }
+
+    /* ボタンスタイル */
+    .omikuji-button {
+      background: linear-gradient(135deg, #ff6b6b 0%, #ee5a6f 100%);
+      color: white;
+      border: none;
+      padding: 15px 40px;
+      font-size: 18px;
+      font-weight: bold;
+      border-radius: 30px;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+      transition: all 0.3s ease;
+      touch-action: manipulation;
+    }
+
+    .omikuji-button:active {
+      transform: scale(0.95);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+    }
+
+    .omikuji-button:disabled {
+      background: #cccccc;
+      cursor: not-allowed;
+    }
+
+    /* 結果パネル */
+    #omikuji-result {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      border-radius: 20px;
+      padding: 30px;
+      width: 100%;
+      max-width: 80vw;
+      max-height: 80vh;
+      overflow-y: auto;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      z-index: 1001;
+      display: none;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+
+    #omikuji-result.show {
+      display: block;
+      opacity: 1;
+    }
+
+    .fortune-level {
+      font-size: 48px;
+      font-weight: bold;
+      text-align: center;
+      margin-bottom: 20px;
+      text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+    }
+
+    .fortune-level.daikichi { color: #ff6b6b; }
+    .fortune-level.kichi { color: #ff8787; }
+    .fortune-level.chukichi { color: #ffa94d; }
+    .fortune-level.shokichi { color: #ffd43b; }
+    .fortune-level.suekichi { color: #74c0fc; }
+    .fortune-level.kyo { color: #a0a0a0; }
+
+    .fortune-category {
+      margin: 15px 0;
+      padding: 15px;
+      background: #f8f9fa;
+      border-radius: 10px;
+    }
+
+    .fortune-category-title {
+      font-weight: bold;
+      margin-bottom: 8px;
+      color: #495057;
+    }
+
+    .stars {
+      color: #ffd43b;
+      font-size: 20px;
+      letter-spacing: 2px;
+    }
+
+    .fortune-message {
+      margin: 20px 0;
+      padding: 20px;
+      background: #fff3bf;
+      border-left: 4px solid #ffd43b;
+      border-radius: 5px;
+      line-height: 1.8;
+    }
+
+    #draw-again-button {
+      width: 100%;
+      margin-top: 20px;
+      background: linear-gradient(135deg, #51cf66 0%, #37b24d 100%);
+    }
+
+    @media (max-width: 600px) {
+      .omikuji-button {
+        padding: 12px 30px;
+        font-size: 16px;
+      }
+
+      #omikuji-result {
+        padding: 20px;
+      }
+
+      .fortune-level {
+        font-size: 36px;
+      }
+    }
+  </style>
+
+  <div id="omikuji-ui">
+    <button id="draw-button" class="omikuji-button" aria-label="おみくじを引く">🎋 おみくじを引く</button>
+  </div>
+
+  <div id="omikuji-result" role="dialog" aria-labelledby="fortune-content" aria-hidden="true">
+    <div id="fortune-content"></div>
+    <button id="draw-again-button" class="omikuji-button" aria-label="もう一度おみくじを引く">もう一度引く</button>
+  </div>
+
+  <a-scene id="scene" renderer="logarithmicDepthBuffer: true;" embedded loading-screen="enabled: false;"
+    arjs="sourceType: webcam; debugUIEnabled: false;">
+    <!-- ライティング -->
+    <a-light type="ambient" color="#FFF" intensity="0.5"></a-light>
+    <a-light type="directional" color="#FFF" intensity="0.8" position="5 10 5"></a-light>
+    <a-light type="directional" color="#FFF" intensity="0.8" position="-5 10 -5"></a-light>
+    <a-light type="point" color="#FFE4B5" intensity="0.4" position="0 15 -30"></a-light>
+    <!-- 神社鳥居上部用の追加ライト -->
+    <a-light type="directional" color="#FFF" intensity="1.0" position="0 30 -40" target="#shrine"></a-light>
+    <a-light type="point" color="#FFF" intensity="0.5" position="0 20 -40"></a-light>
+    <a-light type="point" color="#FFF" intensity="0.3" position="3 15 -38"></a-light>
+    <a-light type="point" color="#FFF" intensity="0.3" position="-3 15 -38"></a-light>
+
+    <a-entity id="horseLeft" gltf-model="https://odagakihiroki.github.io/models/3d/tiny-figurines/horse.glb"
+      scale="10 10 10"
+      position="-5 4 -20"
+      rotation="-10 -20 0"
+    ></a-entity>
+    <a-entity id="shrine" gltf-model="https://odagakihiroki.github.io/models/3d/tiny-figurines/shrine.glb"
+      scale="60 60 60"
+      position="0 0 -40"
+      rotation="0 -90 20"
+    >
+    </a-entity>
+    <a-entity id="odangogakiRight" gltf-model="https://odagakihiroki.github.io/models/3d/tiny-figurines/odangogaki.glb"
+      scale="2 2 2"
+      position="0 3 -18"
+      rotation="10 0 0"
+    ></a-entity>
+
+    <!-- おみくじ筒 (Omikuji Cylinder) -->
+    <a-entity id="omikuji-container" position="0 3 -30">
+      <!-- 筒本体 -->
+      <a-cylinder
+        id="omikuji-cylinder"
+        color="#8B4513"
+        radius="1.5"
+        height="4"
+        position="0 0 0"
+        rotation="0 0 0"
+        animation__idle="property: rotation; to: 0 0 5; dur: 2000; dir: alternate; loop: true; easing: easeInOutSine"
+      >
+        <!-- 筒の上部装飾 -->
+        <a-ring color="#D2691E" radius-inner="1.5" radius-outer="1.8" position="0 2.1 0" rotation="90 0 0"></a-ring>
+        <a-ring color="#D2691E" radius-inner="1.5" radius-outer="1.8" position="0 -2.1 0" rotation="90 0 0"></a-ring>
+      </a-cylinder>
+
+      <!-- おみくじ棒 -->
+      <a-cylinder
+        id="omikuji-stick"
+        color="#F5DEB3"
+        radius="0.1"
+        height="3"
+        position="0 0.5 0"
+        rotation="0 0 0"
+        visible="false"
+      ></a-cylinder>
+
+      <!-- おみくじ紙 -->
+      <a-plane
+        id="omikuji-paper"
+        color="#FFFACD"
+        width="2"
+        height="3"
+        position="0 1 0"
+        rotation="0 0 0"
+        visible="false"
+      >
+        <a-text value="おみくじ" color="#8B4513" align="center" position="0 0.5 0.01" width="3"></a-text>
+      </a-plane>
+    </a-entity>
+    <a-entity class="firework" position="0 0 0">
+      <a-entity class="firework-tail-wrapper" position="0 14 0">
+        <a-cylinder
+          class="firework-tail"
+          color="yellow"
+          radius="0.05"
+          height="0.5"
+          position="0 0 0"
+          visible="true"
+          animation__move="property: position; to: 0 8 0; dur: 2000; easing: easeOutQuad; startEvents: startTail"
+          animation__scale="property: scale; to: 1 0.1 1; dur: 2000; easing: linear; startEvents: startTail"
+          >
+        </a-cylinder>
+      </a-entity>
+      <a-entity class="firework-particle-wrapper" position="0 22 0">
+        <a-circle class="particle" visible="false" color="#f09" radius="0.1" position="0 0 0" animation__move="property: position; to: 0 2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f09" radius="0.1" position="0 0 0" animation__move="property: position; to: 0 1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f04" radius="0.1" position="0 0 0" animation__move="property: position; to: 1 2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f04" radius="0.1" position="0 0 0" animation__move="property: position; to: 0.5 1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f90" radius="0.1" position="0 0 0" animation__move="property: position; to: 2 1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f90" radius="0.1" position="0 0 0" animation__move="property: position; to: 1 0.5 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#ff0" radius="0.1" position="0 0 0" animation__move="property: position; to: 2 0 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#ff0" radius="0.1" position="0 0 0" animation__move="property: position; to: 1 0 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#9f0" radius="0.1" position="0 0 0" animation__move="property: position; to: 2 -1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#9f0" radius="0.1" position="0 0 0" animation__move="property: position; to: 1 -0.5 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0f4" radius="0.1" position="0 0 0" animation__move="property: position; to: 1 -2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0f4" radius="0.1" position="0 0 0" animation__move="property: position; to: 0.5 -1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0f9" radius="0.1" position="0 0 0" animation__move="property: position; to: 0 -2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0f9" radius="0.1" position="0 0 0" animation__move="property: position; to: 0 -1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0fd" radius="0.1" position="0 0 0" animation__move="property: position; to: -1 -2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#0fd" radius="0.1" position="0 0 0" animation__move="property: position; to: -0.5 -1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#09f" radius="0.1" position="0 0 0" animation__move="property: position; to: -2 -1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#09f" radius="0.1" position="0 0 0" animation__move="property: position; to: -1 -0.5 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#00f" radius="0.1" position="0 0 0" animation__move="property: position; to: -2 0 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#00f" radius="0.1" position="0 0 0" animation__move="property: position; to: -1 0 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#90f" radius="0.1" position="0 0 0" animation__move="property: position; to: -2 1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#90f" radius="0.1" position="0 0 0" animation__move="property: position; to: -1 0.5 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f0d" radius="0.1" position="0 0 0" animation__move="property: position; to: -1 2 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+        <a-circle class="particle" visible="false" color="#f0d" radius="0.1" position="0 0 0" animation__move="property: position; to: -0.5 1 -5; dur: 1000; easing: easeOutQuad; startEvents: startExplosion"></a-circle>
+      </a-entity>
+    </a-entity>
+    <a-text value="Happy New Year!" color="#ff0000" position="0 23 0" scale="6 6 6" align="center" zOffset="100"></a-text>
+    <a-entity id="horseRight" gltf-model="https://odagakihiroki.github.io/models/3d/tiny-figurines/horse.glb"
+      scale="10 10 10"
+      position="5 4 -20"
+      rotation="10 -160 0"
+    ></a-entity>
+    <a-camera id="camera" rotation-reader position="0 30 30"></a-camera>
+  </a-scene>
+
+  <script>
+    // preparation variables
+    const scene = document.querySelector("#scene");
+    const firework = document.querySelector(".firework");
+    const tail = firework.querySelector('.firework-tail');
+    const particles = firework.querySelectorAll('.particle');
+    const fireworkTemplate = firework.cloneNode(true);
+
+    // preparation functions
+    function addTailEvent(tail, particles) {
+      tail.addEventListener('animationcomplete__move', () => {
+        tail.setAttribute('visible', 'false');
+        for (let index = 0; index < particles.length; index++) {
+          particles[index].setAttribute('visible', 'true');
+          particles[index].emit('startExplosion')
+        }
+      });
+    }
+
+    function addParticlesEvent(firework, tail, particles) {
+      for (let index = 0; index < particles.length; index++) {
+        particles[index].addEventListener("animationcomplete__move", () => {
+          particles[index].remove();
+          if (index === particles.length - 1) {
+            firework.remove();
+            generateFirework(fireworkTemplate)
+          }
+        })
+      }
+    }
+
+    function generateFirework(fireworkTemplate) {
+      const fireworkClone = fireworkTemplate.cloneNode(true);
+      const positionX = Math.random() * 10 - 5;
+
+      fireworkClone.setAttribute("position", `${positionX} 0 0`)
+      const tailClone = fireworkClone.querySelector('.firework-tail');
+      const particlesClone = fireworkClone.querySelectorAll('.particle');
+      scene.appendChild(fireworkClone);
+      addTailEvent(tailClone, particlesClone);
+      addParticlesEvent(fireworkClone, tailClone, particlesClone)
+      setTimeout(() => {
+        tailClone.emit("startTail")
+      }, 0);
+    }
+
+    // set first position
+    const positionX = Math.random() * 10 - 5;
+    firework.setAttribute("position", `${positionX} 0 0`)
+
+    // execution
+    addTailEvent(tail, particles);
+    addParticlesEvent(firework, tail, particles)
+    tail.emit("startTail")
+
+    setTimeout(() => {
+      generateFirework(fireworkTemplate)
+    }, 500);
+
+    setTimeout(() => {
+      generateFirework(fireworkTemplate)
+    }, 1100);
+
+    setTimeout(() => {
+      generateFirework(fireworkTemplate)
+    }, 1800);
+
+    setTimeout(() => {
+      generateFirework(fireworkTemplate)
+    }, 2600);
+
+    // ========================================
+    // おみくじシステム (Omikuji System)
+    // ========================================
+
+    // アニメーションタイミング定数
+    const ANIMATION_TIMING = {
+      TILT_DELAY: 1000,        // 筒が傾くまでの遅延
+      STICK_FLY_DELAY: 1000,   // 棒が飛び出すまでの遅延
+      PAPER_UNFOLD_DELAY: 2000,// 紙が展開されるまでの遅延
+      RESULT_DISPLAY_DELAY: 3500 // 結果が表示されるまでの遅延
+    };
+
+    // 運勢の定数
+    const FORTUNE_CONSTANTS = {
+      MIN_STARS: 1,
+      MAX_STARS: 5,
+      MIN_LUCKY_NUMBER: 1,
+      MAX_LUCKY_NUMBER: 99
+    };
+
+    // ユーティリティ関数: 配列からランダムに要素を選択
+    function getRandomArrayElement(array) {
+      return array[Math.floor(Math.random() * array.length)];
+    }
+
+    // ユーティリティ関数: HTMLエスケープ（XSS対策）
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // おみくじのデータ定義
+    const fortuneLevels = {
+      daikichi: {
+        name: '大吉',
+        className: 'daikichi',
+        messages: [
+          'すべてのテストが通ります。本番環境は平和です。素晴らしいコード運ですね！',
+          '最高のエンジニア運です。バグはゼロ、レビューはスムーズ。今年は神です！',
+          'マージコンフリクト？知りません。デプロイは一発本番成功。最幸の年へ！'
+        ]
+      },
+      kichi: {
+        name: '吉',
+        className: 'kichi',
+        messages: [
+          'ビルドもデプロイも概ね好調。たまにバグがいますが気にしません。',
+          'コードレビューもスムーズ。チームとの連携も良好な一年になります。',
+          '本番障害は少なめ。ドキュメントも充実。良い運勢です。'
+        ]
+      },
+      chukichi: {
+        name: '中吉',
+        className: 'chukichi',
+        messages: [
+          'テストも本番もバランス取れてます。リファクタリングの年にしましょう。',
+          'デプロイは成功するけど、たまに修正が必要。堅実に進みましょう。',
+          'バグとの付き合い方が上手くなる年。根気強くデバッグを続けて。'
+        ]
+      },
+      shokichi: {
+        name: '小吉',
+        className: 'shokichi',
+        messages: [
+          'バグは多めですが、小さいです。コミットログを丁寧に書きましょう。',
+          'レビュー時間が長めですが、学ぶことが多い年です。焦らずに。',
+          'ビルド速度は遅めですが、基礎技術を磨く絶好の機会。頑張って！'
+        ]
+      },
+      suekichi: {
+        name: '末吉',
+        className: 'suekichi',
+        messages: [
+          '前半は大変ですが、後半に成果が出ます。リリース計画を立てましょう。',
+          'リファクタリングの投資が後で報われます。今は辛抱強く。',
+          '今年後半から新技術導入のチャンス。今から準備を始めましょう。'
+        ]
+      },
+      kyo: {
+        name: '凶',
+        className: 'kyo',
+        messages: [
+          'バグが多発します。でも大丈夫、テストケースを書きまくれば解決します。',
+          'ビルドが遅いしデプロイも失敗する。でもそれは学びの時間です。',
+          'マージコンフリクトが続きます。でも乗り越えれば絶対強くなる！'
+        ]
+      }
+    };
+
+    // ユーティリティ関数: ランダムな星評価を生成（1-5）
+    function generateStars() {
+      return Math.floor(Math.random() * FORTUNE_CONSTANTS.MAX_STARS) + FORTUNE_CONSTANTS.MIN_STARS;
+    }
+
+    // カテゴリごとのコメント定義
+    const categoryComments = {
+      love: {
+        1: '恋愛は冬の時代。でも新しい出会いの準備をしておきましょう。',
+        2: 'ゆっくりした恋愛運。焦らず自然な流れに任せましょう。',
+        3: 'バランスの取れた恋愛運。しっかりした関係が期待できます。',
+        4: '恋愛が好調です。積極的に行動するチャンスです！',
+        5: '最高の恋愛運！素敵なことが起きるでしょう。'
+      },
+      money: {
+        1: '金運は厳しい時期。無駄遣いを避けましょう。',
+        2: 'お金は入ってくるが出ていく。家計管理が大切です。',
+        3: '安定した金運。計画的に貯蓄しましょう。',
+        4: '金運が上向きです。投資のチャンスかも。',
+        5: '最高の金運！臨時収入の期待も高まります。'
+      },
+      health: {
+        1: '健康に注意が必要。定期検診をお勧めします。',
+        2: '体調が不安定。十分な睡眠を心がけましょう。',
+        3: '平穏な健康運。いつもの生活を続けて大丈夫。',
+        4: '健康運が良好です。運動習慣を続けましょう。',
+        5: '最高の健康運！エネルギッシュな一年になります。'
+      },
+      work: {
+        1: '仕事は課題が多い時期。サポートを求めましょう。',
+        2: 'キャリアは停滞気味。スキルアップを心がけて。',
+        3: '仕事は堅実に進みます。コツコツ頑張りましょう。',
+        4: 'キャリアアップのチャンス！積極的にいきましょう。',
+        5: '最高の仕事運！昇進や成功のチャンスあり。'
+      },
+      testPass: {
+        1: 'テストはボロボロです。テストケースの充実を最優先に。',
+        2: 'テストの失敗が目立ちます。カバレッジを上げましょう。',
+        3: 'テストは及第点。でも改善の余地はあります。',
+        4: 'テストが好調です。品質は安定しています。',
+        5: '完璧なテスト運！すべてのケースが通ります。'
+      },
+      productionStability: {
+        1: '本番環境が大荒れです。ホットフィックスの連続かも。',
+        2: '本番障害が多めです。監視ログを見直しましょう。',
+        3: '本番環境は安定。小さなトラブル程度に抑えられます。',
+        4: 'デプロイが成功しやすい。本番は大丈夫です。',
+        5: '本番環境は完全平和！障害ゼロの理想的な状態。'
+      },
+      conflictRate: {
+        1: 'マージコンフリクト地獄。ブランチ戦略の見直しを。',
+        2: 'コンフリクトが多発。コミュニケーション不足かも。',
+        3: 'たまにコンフリクト。通常レベルです。',
+        4: 'コンフリクトはほぼなし。スムーズにマージできます。',
+        5: 'マージコンフリクト？何それ。完璧な調和です。'
+      },
+      buildSpeed: {
+        1: 'ビルドが異常に遅い。キャッシュ戦略を見直して。',
+        2: 'ビルド時間が長い。最適化が必要です。',
+        3: 'ビルド時間は平均的。許容範囲内です。',
+        4: 'ビルドが速い。開発効率が上がります。',
+        5: 'ビルド爆速！待ち時間がほぼゼロです。'
+      },
+      deploySuccess: {
+        1: 'デプロイが連続失敗。本当に大変な年になります。',
+        2: 'デプロイの失敗が時々。デプロイ手順の確認を。',
+        3: 'デプロイは無難。ほぼ成功します。',
+        4: 'デプロイが好調。一発成功が多いです。',
+        5: 'デプロイ完璧！毎回一発で本番反映されます。'
+      },
+      codeReview: {
+        1: 'レビューが厳しい年。でも成長できます！',
+        2: 'レビュー時間が長い。修正が多めになるでしょう。',
+        3: 'レビューは標準的。バランス取れてます。',
+        4: 'レビューがスムーズ。指摘は最小限です。',
+        5: '完璧なコード。レビューで褒められます！'
+      },
+      documentation: {
+        1: 'ドキュメントは放置状態。今年こそ書きましょう。',
+        2: 'ドキュメントが不足気味。少しずつ充実させて。',
+        3: 'ドキュメントは及第点。維持していきましょう。',
+        4: 'ドキュメントが充実。保守性が高いです。',
+        5: '完璧なドキュメント！ナレッジが完全に共有されます。'
+      },
+      dependencies: {
+        1: '依存関係が複雑。リファクタリング急務です。',
+        2: '依存地獄の傾向。整理が必要ですね。',
+        3: '依存関係は健全。問題ありません。',
+        4: '依存関係がシンプル。保守性が高いです。',
+        5: '完全に独立。美しい構成です。'
+      },
+      bugCount: {
+        1: 'バグが多発。デバッグスキルを磨くチャンス。',
+        2: 'バグが目立ちます。原因分析を丁寧に。',
+        3: 'バグは程度。通常レベルです。',
+        4: 'バグが少なめ。品質が高いです。',
+        5: 'バグ撃退完全成功！ほぼ完璧な実装です。'
+      },
+      meeting: {
+        1: 'ミーティングが多く、疲れる一年になりそう。',
+        2: 'ミーティング時間が長め。効率化を心がけて。',
+        3: 'ミーティングは適度。仕事のバランスが取れてます。',
+        4: 'ミーティングは少なめ。集中力が続きます。',
+        5: '最小限のミーティング。ロボットになった気分。'
+      },
+      caffeine: {
+        1: 'カフェイン依存度が危険水準。休息を大切に。',
+        2: 'カフェイン摂取が増えそう。健康に注意して。',
+        3: 'カフェインは適度。バランス良好。',
+        4: 'カフェイン効率が良い。エネルギッシュです。',
+        5: 'カフェイン無敵！寝坊知らず、常に全力投球。'
+      }
+    };
+
+    // 運勢を生成する関数
+    function generateFortune() {
+      const levels = Object.keys(fortuneLevels);
+      const selectedLevel = getRandomArrayElement(levels);
+      const level = fortuneLevels[selectedLevel];
+      const message = getRandomArrayElement(level.messages);
+
+      // ラッキーカラーの選択肢
+      const colors = ['赤', '青', '黄', '緑', '紫', '橙', 'ピンク', '白', '金', '銀'];
+      const luckyColor = getRandomArrayElement(colors);
+
+      // ラッキーナンバー（1-99）
+      const luckyNumber = Math.floor(Math.random() * FORTUNE_CONSTANTS.MAX_LUCKY_NUMBER) + FORTUNE_CONSTANTS.MIN_LUCKY_NUMBER;
+
+      // 運勢レベルに応じて星評価の範囲を調整
+      let minStars, maxStars;
+      switch (selectedLevel) {
+        case 'daikichi':
+          minStars = 4; maxStars = 5; // 大吉: 4-5星
+          break;
+        case 'kichi':
+          minStars = 3; maxStars = 5; // 吉: 3-5星
+          break;
+        case 'chukichi':
+          minStars = 3; maxStars = 4; // 中吉: 3-4星
+          break;
+        case 'shokichi':
+          minStars = 2; maxStars = 4; // 小吉: 2-4星
+          break;
+        case 'suekichi':
+          minStars = 2; maxStars = 3; // 末吉: 2-3星
+          break;
+        case 'kyo':
+          minStars = 1; maxStars = 2; // 凶: 1-2星
+          break;
+        default:
+          minStars = 1; maxStars = 5;
+      }
+
+      // 運勢レベルに応じた星評価を生成
+      function generateStarsForLevel() {
+        return Math.floor(Math.random() * (maxStars - minStars + 1)) + minStars;
+      }
+
+      // 伝統的なカテゴリの星評価とコメント
+      const loveStars = generateStarsForLevel();
+      const moneyStars = generateStarsForLevel();
+      const healthStars = generateStarsForLevel();
+      const workStars = generateStarsForLevel();
+
+      // エンジニア向けカテゴリの星評価
+      const testPassStars = generateStarsForLevel();
+      const productionStabilityStars = generateStarsForLevel();
+      const conflictRateStars = generateStarsForLevel();
+      const buildSpeedStars = generateStarsForLevel();
+      const deploySuccessStars = generateStarsForLevel();
+      const codeReviewStars = generateStarsForLevel();
+      const documentationStars = generateStarsForLevel();
+      const dependenciesStars = generateStarsForLevel();
+      const bugCountStars = generateStarsForLevel();
+      const meetingStars = generateStarsForLevel();
+      const caffeineStars = generateStarsForLevel();
+
+      const engineerCategories = {
+        testPass: testPassStars,
+        productionStability: productionStabilityStars,
+        conflictRate: conflictRateStars,
+        buildSpeed: buildSpeedStars,
+        deploySuccess: deploySuccessStars,
+        codeReview: codeReviewStars,
+        documentation: documentationStars,
+        dependencies: dependenciesStars,
+        bugCount: bugCountStars,
+        meeting: meetingStars,
+        caffeine: caffeineStars
+      };
+
+      // エンジニア向けラッキー言語
+      const engineerLanguages = ['JavaScript', 'TypeScript', 'Go', 'Rust', 'Ruby', 'C', 'SQL', 'Bash', 'Swift', 'Kotlin', 'Java', 'Python', 'PHP', 'Scala', 'Elixir', 'R', 'Dart', 'C++', 'C#', 'F#', 'Haskell', 'Lua', 'Perl', 'Groovy'];
+      const luckyEngineerColor = getRandomArrayElement(engineerLanguages);
+
+      // 運勢レベルに応じたバグ数を設定
+      let luckyBugNumber;
+      switch (selectedLevel) {
+        case 'daikichi':
+          luckyBugNumber = 0; // 大吉: バグ0
+          break;
+        case 'kichi':
+          luckyBugNumber = Math.floor(Math.random() * 2) + 1; // 吉: 1-2
+          break;
+        case 'chukichi':
+          luckyBugNumber = Math.floor(Math.random() * 3) + 3; // 中吉: 3-5
+          break;
+        case 'shokichi':
+          luckyBugNumber = Math.floor(Math.random() * 3) + 5; // 小吉: 5-7
+          break;
+        case 'suekichi':
+          luckyBugNumber = Math.floor(Math.random() * 3) + 7; // 末吉: 7-9
+          break;
+        case 'kyo':
+          luckyBugNumber = Math.floor(Math.random() * 6) + 10; // 凶: 10-15
+          break;
+        default:
+          luckyBugNumber = Math.floor(Math.random() * 10) + 1;
+      }
+
+      // コメント生成
+      const categoryCommentTexts = {
+        loveComment: categoryComments.love[loveStars],
+        moneyComment: categoryComments.money[moneyStars],
+        healthComment: categoryComments.health[healthStars],
+        workComment: categoryComments.work[workStars],
+        testPassComment: categoryComments.testPass[testPassStars],
+        productionStabilityComment: categoryComments.productionStability[productionStabilityStars],
+        conflictRateComment: categoryComments.conflictRate[conflictRateStars],
+        buildSpeedComment: categoryComments.buildSpeed[buildSpeedStars],
+        deploySuccessComment: categoryComments.deploySuccess[deploySuccessStars],
+        codeReviewComment: categoryComments.codeReview[codeReviewStars],
+        documentationComment: categoryComments.documentation[documentationStars],
+        dependenciesComment: categoryComments.dependencies[dependenciesStars],
+        bugCountComment: categoryComments.bugCount[bugCountStars],
+        meetingComment: categoryComments.meeting[meetingStars],
+        caffeineComment: categoryComments.caffeine[caffeineStars]
+      };
+
+      return {
+        level: level.name,
+        className: level.className,
+        message: message,
+        love: loveStars,
+        money: moneyStars,
+        health: healthStars,
+        work: workStars,
+        luckyColor: luckyColor,
+        luckyNumber: luckyNumber,
+        // エンジニア向けデータ
+        engineerCategories: engineerCategories,
+        luckyEngineerColor: luckyEngineerColor,
+        luckyBugNumber: luckyBugNumber,
+        // コメント
+        comments: categoryCommentTexts
+      };
+    }
+
+    // 星を表示する関数
+    function renderStars(count) {
+      return '★'.repeat(count) + '☆'.repeat(FORTUNE_CONSTANTS.MAX_STARS - count);
+    }
+
+    // おみくじ結果を表示する関数
+    function displayFortune(fortune) {
+      const content = document.getElementById('fortune-content');
+      // XSS対策: 動的な値をHTMLエスケープ（classNameは内部制御された値なので除外）
+      content.innerHTML = `
+        <div class="fortune-level ${fortune.className}">${escapeHtml(fortune.level)}</div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+            <div class="fortune-category">
+              <div class="fortune-category-title">💕 恋愛運</div>
+              <div class="stars">${renderStars(fortune.love)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.loveComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">💰 金運</div>
+              <div class="stars">${renderStars(fortune.money)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.moneyComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">❤️ 健康運</div>
+              <div class="stars">${renderStars(fortune.health)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.healthComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">💼 仕事運</div>
+              <div class="stars">${renderStars(fortune.work)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.workComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🎨 ラッキーカラー</div>
+              <div style="font-size: 18px; color: #495057;">${escapeHtml(fortune.luckyColor)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🔢 ラッキーナンバー</div>
+              <div style="font-size: 24px; font-weight: bold; color: #495057;">${escapeHtml(String(fortune.luckyNumber))}</div>
+            </div>
+
+            <div class="fortune-category">
+              <div class="fortune-category-title">🧪 テスト通過運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.testPass)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.testPassComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">✅ 本番環境安定性運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.productionStability)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.productionStabilityComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🔀 コンフリクト運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.conflictRate)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.conflictRateComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">⚡ ビルド運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.buildSpeed)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.buildSpeedComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🚀 デプロイ運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.deploySuccess)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.deploySuccessComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">👀 コードレビュー運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.codeReview)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.codeReviewComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">📚 ドキュメント運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.documentation)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.documentationComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">📦 依存関係運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.dependencies)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.dependenciesComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🐛 バグ撃退運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.bugCount)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.bugCountComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">📞 ミーティング運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.meeting)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.meetingComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">☕ カフェイン運</div>
+              <div class="stars">${renderStars(fortune.engineerCategories.caffeine)}</div>
+              <div style="font-size: 13px; color: #868e96; margin-top: 5px;">${escapeHtml(fortune.comments.caffeineComment)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">💻 ラッキー言語</div>
+              <div style="font-size: 18px; color: #495057;">${escapeHtml(fortune.luckyEngineerColor)}</div>
+            </div>
+            <div class="fortune-category">
+              <div class="fortune-category-title">🐞 年間予想バグ数</div>
+              <div style="font-size: 24px; font-weight: bold; color: #495057;">${escapeHtml(String(fortune.luckyBugNumber))}</div>
+            </div>
+        </div>
+
+        <div class="fortune-message" style="margin-top: 20px;">
+          <strong>📜 今年の運勢</strong><br>
+          ${escapeHtml(fortune.message)}
+        </div>
+      `;
+
+      const resultPanel = document.getElementById('omikuji-result');
+      resultPanel.classList.add('show');
+      resultPanel.setAttribute('aria-hidden', 'false');
+    }
+
+    // おみくじアニメーション
+    function animateOmikuji() {
+      const cylinder = document.getElementById('omikuji-cylinder');
+      const stick = document.getElementById('omikuji-stick');
+      const paper = document.getElementById('omikuji-paper');
+
+      // ステップ1: 筒が傾く
+      cylinder.setAttribute('animation__tilt', {
+        property: 'rotation',
+        to: '0 0 -45',
+        dur: ANIMATION_TIMING.TILT_DELAY,
+        easing: 'easeInOutQuad'
+      });
+
+      // ステップ2: 棒が飛び出す
+      setTimeout(() => {
+        stick.setAttribute('visible', 'true');
+        stick.setAttribute('animation__fly', {
+          property: 'position',
+          to: '2 4 0',
+          dur: 800,
+          easing: 'easeOutQuad'
+        });
+        stick.setAttribute('animation__rotate', {
+          property: 'rotation',
+          to: '0 0 90',
+          dur: 800,
+          easing: 'easeOutQuad'
+        });
+      }, ANIMATION_TIMING.STICK_FLY_DELAY);
+
+      // ステップ3: 紙が展開される
+      setTimeout(() => {
+        paper.setAttribute('visible', 'true');
+        paper.setAttribute('position', '0 -2 0');
+        paper.setAttribute('scale', '0.1 0.1 1');
+        paper.setAttribute('animation__unfold', {
+          property: 'scale',
+          to: '1 1 1',
+          dur: 1000,
+          easing: 'easeOutBack'
+        });
+        paper.setAttribute('animation__move', {
+          property: 'position',
+          to: '0 1 2',
+          dur: 1000,
+          easing: 'easeOutQuad'
+        });
+      }, ANIMATION_TIMING.PAPER_UNFOLD_DELAY);
+
+      // ステップ4: 結果を表示
+      setTimeout(() => {
+        const fortune = generateFortune();
+        displayFortune(fortune);
+      }, ANIMATION_TIMING.RESULT_DISPLAY_DELAY);
+    }
+
+    // アニメーションをリセット
+    function resetOmikuji() {
+      const cylinder = document.getElementById('omikuji-cylinder');
+      const stick = document.getElementById('omikuji-stick');
+      const paper = document.getElementById('omikuji-paper');
+
+      cylinder.removeAttribute('animation__tilt');
+      cylinder.setAttribute('rotation', '0 0 0');
+
+      stick.removeAttribute('animation__fly');
+      stick.removeAttribute('animation__rotate');
+      stick.setAttribute('visible', 'false');
+      stick.setAttribute('position', '0 0.5 0');
+      stick.setAttribute('rotation', '0 0 0');
+
+      paper.removeAttribute('animation__unfold');
+      paper.removeAttribute('animation__move');
+      paper.setAttribute('visible', 'false');
+      paper.setAttribute('position', '0 1 0');
+      paper.setAttribute('scale', '1 1 1');
+
+      const resultPanel = document.getElementById('omikuji-result');
+      resultPanel.classList.remove('show');
+      resultPanel.setAttribute('aria-hidden', 'true');
+    }
+
+    // イベントリスナー設定
+    const drawButton = document.getElementById('draw-button');
+    const drawAgainButton = document.getElementById('draw-again-button');
+
+    drawButton.addEventListener('click', () => {
+      drawButton.disabled = true;
+      animateOmikuji();
+
+      // アニメーション完了後にボタンを非表示に
+      setTimeout(() => {
+        drawButton.style.display = 'none';
+      }, ANIMATION_TIMING.RESULT_DISPLAY_DELAY);
+    });
+
+    drawAgainButton.addEventListener('click', () => {
+      resetOmikuji();
+      drawButton.disabled = false;
+      drawButton.style.display = 'block';
+    });
+  </script>
+</body>
+
+</html>
